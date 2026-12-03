@@ -10,3 +10,7 @@
     --color-brand-600: #2f49e0;
     --color-surface: #f3f4f6;
 }
+
+[x-cloak] {
+    display: none !important;
+}
