@@ -4,7 +4,7 @@
 
 @section('content')
 <div x-data="pos(@js($payload))"
-     @keydown.escape.window="picker.open = false"
+     @keydown.escape.window="picker.open = false; customerModal.open = false"
      class="flex h-screen overflow-hidden">
 
     {{-- ============ KIRI: katalog ============ --}}
@@ -75,9 +75,9 @@
             {{-- grid produk --}}
             <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
                 <template x-for="p in filtered" :key="p.id">
-                    <button type="button" @click="tap(p)" :disabled="!p.available"
+                    <button type="button" @click="tap(p)" :disabled="!p.available || locked"
                             :class="p.available ? 'hover:ring-brand-500 active:scale-[0.99]' : 'opacity-50'"
-                            class="flex min-h-[132px] flex-col rounded-xl bg-white p-3 text-left shadow-sm ring-1 ring-slate-100 transition">
+                            class="flex min-h-[132px] flex-col rounded-xl bg-white p-3 text-left shadow-sm ring-1 ring-slate-100 transition disabled:cursor-not-allowed">
                         <div class="flex items-start justify-between gap-2">
                             <p class="text-sm font-semibold leading-tight" x-text="p.name"></p>
                             <p class="text-sm font-bold" x-text="k(p.price)"></p>
@@ -111,7 +111,7 @@
                 <p class="text-[11px] text-slate-400"
                    x-text="'New order · ' + (orderType === 'dine_in' ? 'Dine in' : 'Takeaway')"></p>
             </div>
-            <button type="button" @click="clearCart()" x-show="cart.length"
+            <button type="button" @click="clearCart()" x-show="cart.length && !locked"
                     class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50">
                 Clear
             </button>
@@ -120,13 +120,22 @@
         {{-- dine in / takeaway --}}
         <div class="px-5">
             <div class="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-medium">
-                <button type="button" @click="orderType = 'dine_in'"
+                <button type="button" @click="orderType = 'dine_in'" :disabled="locked"
                         :class="orderType === 'dine_in' ? 'bg-white shadow-sm' : 'text-slate-500'"
                         class="rounded-lg py-2">Dine in</button>
-                <button type="button" @click="orderType = 'takeaway'"
+                <button type="button" @click="orderType = 'takeaway'" :disabled="locked"
                         :class="orderType === 'takeaway' ? 'bg-white shadow-sm' : 'text-slate-500'"
                         class="rounded-lg py-2">Takeaway</button>
             </div>
+        </div>
+
+        {{-- customer --}}
+        <div class="px-5 pt-3">
+            <button type="button" @click="openCustomer()" :disabled="locked"
+                    class="flex w-full items-center justify-between rounded-xl border border-slate-200 px-3 py-2.5 text-left text-sm font-medium hover:bg-slate-50">
+                <span class="truncate" x-text="customer ? customer.name + ' · ' + customer.whatsapp : 'Add customer'"></span>
+                <span class="text-slate-400" x-text="customer ? 'Edit' : '+'"></span>
+            </button>
         </div>
 
         {{-- catatan order --}}
@@ -191,20 +200,29 @@
 
         {{-- pembayaran + aksi --}}
         <div class="border-t border-slate-100 p-5 pt-3">
+            <div x-show="error" class="mb-3 rounded-lg px-3 py-2 text-xs"
+                 :class="inflight ? 'bg-amber-50 text-amber-700' : 'bg-red-50 text-red-600'">
+                <p x-text="error"></p>
+                <button type="button" x-show="inflight" @click="abandonAttempt()" class="mt-1 font-semibold underline">
+                    Batalkan percobaan
+                </button>
+            </div>
+
             <div class="mb-3 flex gap-4 text-[10px] font-semibold uppercase tracking-wider">
-                <button type="button" @click="payment = 'cash'"
+                <button type="button" @click="payment = 'cash'" :disabled="locked"
                         :class="payment === 'cash' ? 'text-brand-500' : 'text-slate-400'">Cash</button>
-                <button type="button" @click="payment = 'qris'"
+                <button type="button" @click="payment = 'qris'" :disabled="locked"
                         :class="payment === 'qris' ? 'text-brand-500' : 'text-slate-400'">QRIS</button>
             </div>
 
             <div class="grid grid-cols-[1fr_2fr] gap-3">
-                <button type="button" @click="hold()" :disabled="cart.length === 0"
+                <button type="button" @click="hold()" :disabled="cart.length === 0 || locked"
                         class="rounded-xl border-2 border-slate-900 py-3 text-sm font-bold disabled:opacity-40">Hold</button>
-                <button type="button" @click="charge()" :disabled="cart.length === 0"
+                <button type="button" @click="startCharge()"
+                        :disabled="busy || (cart.length === 0 && !inflight)"
                         class="flex items-center justify-between rounded-xl bg-brand-500 px-4 py-3 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-40">
-                    <span>Charge</span>
-                    <span x-text="rp(total)"></span>
+                    <span x-text="inflight ? 'Cek status / Coba lagi' : 'Charge'"></span>
+                    <span x-show="!inflight" x-text="rp(total)"></span>
                 </button>
             </div>
         </div>
@@ -236,6 +254,116 @@
                 <button type="button" @click="confirmPicker()"
                         class="rounded-xl bg-brand-500 py-2.5 text-sm font-semibold text-white hover:bg-brand-600"
                         x-text="picker.editingKey ? 'Simpan' : 'Tambah · ' + rp((picker.product?.price ?? 0) + pickerExtra)"></button>
+            </div>
+        </div>
+    </div>
+
+    {{-- ============ modal customer ============ --}}
+    <div x-show="customerModal.open" x-cloak @click.self="customerModal.open = false"
+         class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <div class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <h3 class="text-base font-bold">Customer</h3>
+            <p class="mb-3 text-xs text-slate-500">Hanya nama dan nomor WhatsApp. Walk-in tanpa identitas tidak perlu diisi.</p>
+
+            <div class="space-y-3">
+                <div>
+                    <label class="mb-1 block text-xs font-medium text-slate-500">Nama</label>
+                    <input type="text" x-model="customerModal.name" maxlength="100"
+                           class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-brand-500">
+                </div>
+                <div>
+                    <label class="mb-1 block text-xs font-medium text-slate-500">WhatsApp</label>
+                    <input type="tel" x-model="customerModal.whatsapp" placeholder="08xx atau 628xx"
+                           class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-brand-500">
+                </div>
+                <p x-show="customerModal.error" class="text-xs text-red-600" x-text="customerModal.error"></p>
+            </div>
+
+            <div class="mt-4 grid grid-cols-2 gap-2">
+                <button type="button" @click="customerModal.open = false"
+                        class="rounded-xl border border-slate-200 py-2.5 text-sm font-medium hover:bg-slate-50">Batal</button>
+                <button type="button" @click="saveCustomer()"
+                        class="rounded-xl bg-brand-500 py-2.5 text-sm font-semibold text-white hover:bg-brand-600">Simpan</button>
+            </div>
+            <button type="button" x-show="customer" @click="removeCustomer()"
+                    class="mt-3 w-full text-xs font-medium text-red-500">Hapus customer dari order ini</button>
+        </div>
+    </div>
+
+    {{-- ============ modal pembayaran ============ --}}
+    <div x-show="payModal.open" x-cloak @click.self="!busy && (payModal.open = false)"
+         class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <div class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <div class="mb-4 flex items-end justify-between">
+                <h3 class="text-base font-bold" x-text="payment === 'cash' ? 'Pembayaran Cash' : 'Pembayaran QRIS'"></h3>
+                <p class="text-2xl font-light" x-text="rp(total)"></p>
+            </div>
+
+            <template x-if="payment === 'cash'">
+                <div>
+                    <label class="mb-1 block text-xs font-medium text-slate-500">Uang diterima</label>
+                    <input type="text" inputmode="numeric" x-model="payModal.cashInput"
+                           @input="payModal.cashInput = payModal.cashInput.replace(/\D/g, '')"
+                           @keydown.enter.prevent="confirmPay()"
+                           x-init="$nextTick(() => $el.focus())"
+                           placeholder="0"
+                           class="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-lg font-semibold outline-none focus:border-brand-500">
+
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        <template x-for="amt in quickAmounts" :key="amt">
+                            <button type="button" @click="payModal.cashInput = String(amt)"
+                                    class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-50"
+                                    x-text="amt === total ? 'Pas' : rp(amt)"></button>
+                        </template>
+                    </div>
+
+                    <div class="mt-4 flex justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                        <span class="text-slate-500">Kembalian</span>
+                        <span class="font-bold" :class="cashReceived < total ? 'text-red-500' : ''"
+                              x-text="cashReceived >= total ? rp(change) : 'Kurang ' + rp(total - cashReceived)"></span>
+                    </div>
+                </div>
+            </template>
+
+            <template x-if="payment === 'qris'">
+                <p class="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
+                    Tunjukkan QRIS toko ke pelanggan. Order dibuat dengan status pembayaran
+                    <b>pending</b>. Konfirmasi manual di halaman struk setelah dana masuk.
+                </p>
+            </template>
+
+            <div class="mt-4 grid grid-cols-2 gap-2">
+                <button type="button" @click="payModal.open = false" :disabled="busy"
+                        class="rounded-xl border border-slate-200 py-2.5 text-sm font-medium hover:bg-slate-50 disabled:opacity-40">Batal</button>
+                <button type="button" @click="confirmPay()"
+                        :disabled="busy || (payment === 'cash' && cashReceived < total)"
+                        class="rounded-xl bg-brand-500 py-2.5 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-40"
+                        x-text="busy ? 'Memproses…' : 'Konfirmasi'"></button>
+            </div>
+        </div>
+    </div>
+
+    {{-- ============ modal hasil ============ --}}
+    <div x-show="result" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4">
+        <div class="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl">
+            <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-xl text-emerald-600"
+                 x-text="result?.order.payment_status === 'paid' ? '✓' : '…'"></div>
+            <h3 class="text-lg font-bold"
+                x-text="result?.order.payment_status === 'paid' ? 'Pembayaran berhasil' : 'Order dibuat · menunggu QRIS'"></h3>
+            <p class="text-sm text-slate-500" x-text="result?.order.number"></p>
+
+            <p class="mt-3 text-3xl font-light" x-text="rp(result?.order.total ?? 0)"></p>
+            <p x-show="result?.order.payment_method === 'cash'" class="mt-1 text-sm text-slate-500"
+               x-text="'Kembalian ' + rp(result?.order.change ?? 0)"></p>
+            <p x-show="result?.duplicate" class="mt-2 text-xs text-amber-600">
+                Order ini sudah tercatat sebelumnya, tidak dibuat ganda.
+            </p>
+
+            <div class="mt-5 grid grid-cols-2 gap-2">
+                <a :href="result?.receipt_url"
+                   class="rounded-xl border border-slate-200 py-2.5 text-sm font-medium hover:bg-slate-50">Lihat struk</a>
+                <button type="button" @click="newOrder()"
+                        class="rounded-xl bg-brand-500 py-2.5 text-sm font-semibold text-white hover:bg-brand-600">Order baru</button>
             </div>
         </div>
     </div>

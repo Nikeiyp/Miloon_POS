@@ -42,6 +42,7 @@ class PosController extends Controller
         return view('pos.index', [
             'payload' => [
                 'user' => ['name' => auth()->user()->name],
+                'checkoutUrl' => route('pos.checkout'),
                 'categories' => $categories,
                 'products' => $products,
             ],

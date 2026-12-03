@@ -1,6 +1,7 @@
 export default function pos(initial) {
     return {
         user: initial.user,
+        checkoutUrl: initial.checkoutUrl,
         categories: initial.categories,
         products: initial.products,
 
@@ -11,11 +12,31 @@ export default function pos(initial) {
         note: '',
         editingNote: false,
         cart: [],
-        picker: { open: false, product: null, selected: [], editingKey: null },
+        customer: null, // { name, whatsapp }
         now: new Date(),
 
+        picker: { open: false, product: null, selected: [], editingKey: null },
+        customerModal: { open: false, name: '', whatsapp: '', error: '' },
+        payModal: { open: false, cashInput: '' },
+
+        // ---- state checkout ----
+        requestKey: null, // idempotency key untuk satu percobaan transaksi
+        busy: false,
+        error: '',
+        inflight: null, // body yang hasilnya BELUM PASTI (koneksi putus / 5xx); dikirim ulang apa adanya
+        result: null, // respons sukses dari server
+
         init() {
+            this.requestKey = this.newKey();
             setInterval(() => (this.now = new Date()), 30000);
+        },
+
+        newKey() {
+            if (window.crypto?.randomUUID) return crypto.randomUUID();
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+                const r = (Math.random() * 16) | 0;
+                return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+            });
         },
 
         // ---------- header ----------
@@ -57,6 +78,9 @@ export default function pos(initial) {
         },
 
         // ---------- cart ----------
+        get locked() {
+            return this.busy || this.inflight !== null; // cart dikunci selama hasil transaksi belum pasti
+        },
         lineKey(productId, modifiers) {
             return productId + ':' + modifiers.map((m) => m.id).sort((a, b) => a - b).join(',');
         },
@@ -77,7 +101,7 @@ export default function pos(initial) {
         },
 
         tap(product) {
-            if (!product.available) return;
+            if (this.locked || !product.available) return;
             if (product.modifiers.length > 0) return this.openPicker(product);
             this.addLine(product, []);
         },
@@ -98,20 +122,30 @@ export default function pos(initial) {
             });
         },
         inc(line) {
+            if (this.locked) return;
             line.qty++;
         },
         dec(line) {
+            if (this.locked) return;
             if (line.qty > 1) line.qty--;
             else this.remove(line);
         },
         remove(line) {
+            if (this.locked) return;
             this.cart = this.cart.filter((l) => l.key !== line.key);
         },
         clearCart() {
-            if (this.cart.length && confirm('Kosongkan order ini?')) {
-                this.cart = [];
-                this.note = '';
-            }
+            if (this.locked) return;
+            if (this.cart.length && confirm('Kosongkan order ini?')) this.resetOrder();
+        },
+        resetOrder() {
+            this.cart = [];
+            this.note = '';
+            this.editingNote = false;
+            this.customer = null;
+            this.inflight = null;
+            this.requestKey = this.newKey();
+            this.payModal = { open: false, cashInput: '' };
         },
 
         // ---------- picker topping ----------
@@ -120,6 +154,7 @@ export default function pos(initial) {
             return !!p && p.modifiers.length > 0;
         },
         editLine(line) {
+            if (this.locked) return;
             const p = this.products.find((x) => x.id === line.product_id);
             if (p) this.openPicker(p, line);
         },
@@ -172,10 +207,128 @@ export default function pos(initial) {
             this.picker.open = false;
         },
 
-        // ---------- placeholder, dibuat di step berikutnya ----------
-        charge() {
-            alert('Checkout dibangun di Step 6');
+        // ---------- customer ----------
+        openCustomer() {
+            this.customerModal = {
+                open: true,
+                name: this.customer?.name ?? '',
+                whatsapp: this.customer?.whatsapp ?? '',
+                error: '',
+            };
         },
+        saveCustomer() {
+            const name = this.customerModal.name.trim();
+            const digits = this.customerModal.whatsapp.replace(/\D/g, '');
+
+            if (!name || digits.length < 9) {
+                this.customerModal.error = 'Isi nama dan nomor WhatsApp yang valid.';
+                return;
+            }
+
+            this.customer = { name, whatsapp: this.customerModal.whatsapp.trim() };
+            this.customerModal.open = false;
+        },
+        removeCustomer() {
+            this.customer = null;
+            this.customerModal.open = false;
+        },
+
+        // ---------- pembayaran ----------
+        get cashReceived() {
+            return parseInt(this.payModal.cashInput || '0', 10);
+        },
+        get change() {
+            return this.cashReceived - this.total;
+        },
+        get quickAmounts() {
+            const steps = [5000, 10000, 50000, 100000];
+            const set = new Set([this.total, ...steps.map((s) => Math.ceil(this.total / s) * s)]);
+            return [...set].sort((a, b) => a - b).slice(0, 4);
+        },
+
+        startCharge() {
+            if (this.busy) return;
+            if (this.inflight) return this.submit(this.inflight); // kirim ulang request yang SAMA (key sama)
+            if (this.cart.length === 0) return;
+
+            this.error = '';
+            this.payModal = { open: true, cashInput: '' };
+        },
+        confirmPay() {
+            if (this.busy) return;
+            if (this.payment === 'cash' && this.cashReceived < this.total) return;
+            this.submit(this.buildBody());
+        },
+        buildBody() {
+            return {
+                request_key: this.requestKey,
+                order_type: this.orderType,
+                payment_method: this.payment,
+                cash_received: this.payment === 'cash' ? this.cashReceived : null,
+                note: this.note.trim() || null,
+                customer: this.customer,
+                items: this.cart.map((l) => ({
+                    product_id: l.product_id,
+                    quantity: l.qty,
+                    modifier_ids: l.modifiers.map((m) => m.id),
+                })),
+            };
+        },
+        async submit(body) {
+            this.busy = true;
+            this.error = '';
+
+            try {
+                const res = await fetch(this.checkoutUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                    },
+                    body: JSON.stringify(body),
+                });
+
+                const json = await res.json().catch(() => ({}));
+
+                if (res.ok) {
+                    this.result = json;
+                    this.resetOrder(); // sukses: cart kosong, key baru
+                    return;
+                }
+
+                if (res.status >= 500) throw new Error('server error'); // hasil tidak pasti
+
+                // 4xx: ditolak server dengan PASTI, aman dibuat percobaan baru
+                this.inflight = null;
+                this.requestKey = this.newKey();
+                this.payModal.open = false;
+                this.error = this.firstError(json) || 'Transaksi ditolak.';
+            } catch (e) {
+                // Jaringan putus / 5xx: transaksi MUNGKIN sudah tersimpan. Jangan buat key baru.
+                this.inflight = body;
+                this.payModal.open = false;
+                this.error =
+                    'Hasil transaksi belum pasti (koneksi bermasalah). Tekan "Cek status / Coba lagi" — aman, tidak akan membuat order ganda.';
+            } finally {
+                this.busy = false;
+            }
+        },
+        firstError(json) {
+            if (json.errors) return Object.values(json.errors)[0][0];
+            return json.message;
+        },
+        abandonAttempt() {
+            if (!confirm('Batalkan percobaan ini? Lakukan hanya jika server memang tidak bisa dijangkau.')) return;
+            this.inflight = null;
+            this.requestKey = this.newKey();
+            this.error = '';
+        },
+        newOrder() {
+            this.result = null;
+        },
+
+        // ---------- placeholder, dibuat di step berikutnya ----------
         hold() {
             alert('Hold order dibangun di Step 7');
         },
