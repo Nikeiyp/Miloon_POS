@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CheckoutController;
+use App\Http\Controllers\HoldOrderController;
 use App\Http\Controllers\Owner\CategoryController;
 use App\Http\Controllers\Owner\ModifierController;
 use App\Http\Controllers\Owner\ProductController;
@@ -22,6 +23,7 @@ Route::post('/logout', [AuthController::class, 'logout'])
     ->name('logout');
 
 // Admin POS
+// Admin POS
 Route::middleware(['auth', 'role:admin'])
     ->prefix('pos')->name('pos.')
     ->group(function () {
@@ -29,6 +31,12 @@ Route::middleware(['auth', 'role:admin'])
         Route::post('/checkout', [CheckoutController::class, 'store'])->name('checkout');
         Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
         Route::post('/orders/{order}/confirm-qris', [OrderController::class, 'confirmQris'])->name('orders.confirm-qris');
+
+        Route::get('/holds', [HoldOrderController::class, 'index'])->name('holds.index');
+        Route::post('/holds', [HoldOrderController::class, 'store'])->name('holds.store');
+        Route::get('/holds/{hold}', [HoldOrderController::class, 'show'])->name('holds.show');
+        Route::put('/holds/{hold}', [HoldOrderController::class, 'update'])->name('holds.update');
+        Route::delete('/holds/{hold}', [HoldOrderController::class, 'destroy'])->name('holds.destroy');
     });
 
 // Owner app

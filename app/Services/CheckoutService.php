@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Customer;
+use App\Models\HoldOrder;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\TransactionRequest;
@@ -60,6 +61,20 @@ class CheckoutService
             'status' => 'processing',
         ]);
 
+        // 1b. Order berasal dari hold? Kunci barisnya: hold hanya boleh dikonversi SEKALI.
+        //     (Dicek setelah registry, jadi retry dengan key sama tetap dijawab sebagai duplicate.)
+        $hold = null;
+
+        if (! empty($data['hold_id'])) {
+            $hold = HoldOrder::whereKey($data['hold_id'])->lockForUpdate()->first();
+
+            if (! $hold || ! $hold->isActive()) {
+                throw ValidationException::withMessages([
+                    'hold_id' => 'Hold order ini sudah diproses atau dibuang. Cek riwayat order sebelum membuat order baru.',
+                ]);
+            }
+        }
+
         // 2. Harga dihitung ulang dari database; client tidak dipercaya
         [$lines, $subtotal] = $this->priceLines($data['items']);
         $total = $subtotal; // diskon/promo menyusul
@@ -103,7 +118,20 @@ class CheckoutService
             'paid_at' => $isCash ? $now : null,
         ]);
 
-        $registry->update(['status' => 'succeeded', 'order_id' => $order->id]);
+        $registry->update([
+            'status' => 'succeeded',
+            'order_id' => $order->id,
+            'hold_order_id' => $hold?->id,
+        ]);
+
+        if ($hold) {
+            $hold->update(['status' => 'converted']);
+
+            Audit::record('hold.converted', $hold, ['status' => 'open'], [
+                'status' => 'converted',
+                'order_number' => $order->order_number,
+            ]);
+        }
 
         Audit::record('order.created', $order, null, [
             'order_number' => $order->order_number,
@@ -148,14 +176,20 @@ class CheckoutService
                         ]);
                     }
 
-                    return ['id' => $modifier->id, 'name' => $modifier->name, 'price_delta' => $modifier->price_delta];
+                    return [
+                        'id' => $modifier->id,
+                        'name' => $modifier->name,
+                        'price_delta' => $modifier->price_delta,
+                    ];
                 })
                 ->values();
 
             $unitPrice = $product->base_price + $modifiers->sum('price_delta');
 
             if ($unitPrice < 0) {
-                throw ValidationException::withMessages(['items' => "Harga {$product->name} tidak valid."]);
+                throw ValidationException::withMessages([
+                    'items' => "Harga {$product->name} tidak valid.",
+                ]);
             }
 
             $lineTotal = $unitPrice * $item['quantity'];
@@ -163,10 +197,10 @@ class CheckoutService
 
             $lines[] = [
                 'product_id' => $product->id,
-                'product_name' => $product->name,      // snapshot
-                'unit_price' => $unitPrice,            // snapshot (sudah termasuk topping)
+                'product_name' => $product->name,
+                'unit_price' => $unitPrice,
                 'quantity' => $item['quantity'],
-                'modifiers' => $modifiers->all(),      // snapshot
+                'modifiers' => $modifiers->all(),
                 'line_total' => $lineTotal,
             ];
         }
@@ -190,7 +224,10 @@ class CheckoutService
             $customer->restore();
         }
 
-        return $customer ?? Customer::create(['name' => trim($input['name']), 'whatsapp' => $whatsapp]);
+        return $customer ?? Customer::create([
+            'name' => trim($input['name']),
+            'whatsapp' => $whatsapp,
+        ]);
     }
 
     /** MLN-20261203-0001. Baris sequence dikunci selama transaction berjalan. */
@@ -198,14 +235,19 @@ class CheckoutService
     {
         $date = $now->toDateString();
 
-        DB::table('order_sequences')->insertOrIgnore(['business_date' => $date, 'last_number' => 0]);
+        DB::table('order_sequences')->insertOrIgnore([
+            'business_date' => $date,
+            'last_number' => 0,
+        ]);
 
         $next = DB::table('order_sequences')
             ->where('business_date', $date)
             ->lockForUpdate()
             ->value('last_number') + 1;
 
-        DB::table('order_sequences')->where('business_date', $date)->update(['last_number' => $next]);
+        DB::table('order_sequences')
+            ->where('business_date', $date)
+            ->update(['last_number' => $next]);
 
         return sprintf('MLN-%s-%04d', $now->format('Ymd'), $next);
     }
@@ -219,7 +261,11 @@ class CheckoutService
             ->map(fn ($item) => [
                 'p' => (int) $item['product_id'],
                 'q' => (int) $item['quantity'],
-                'm' => collect($item['modifier_ids'] ?? [])->map(fn ($id) => (int) $id)->sort()->values()->all(),
+                'm' => collect($item['modifier_ids'] ?? [])
+                    ->map(fn ($id) => (int) $id)
+                    ->sort()
+                    ->values()
+                    ->all(),
             ])
             ->sortBy(fn ($item) => $item['p'].':'.implode(',', $item['m']))
             ->values()

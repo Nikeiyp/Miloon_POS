@@ -4,7 +4,7 @@
 
 @section('content')
 <div x-data="pos(@js($payload))"
-     @keydown.escape.window="picker.open = false; customerModal.open = false"
+     @keydown.escape.window="picker.open = false; customerModal.open = false; holdsOpen = false"
      class="flex h-screen overflow-hidden">
 
     {{-- ============ KIRI: katalog ============ --}}
@@ -39,9 +39,10 @@
                     <h1 class="text-2xl font-bold tracking-tight" x-text="greeting"></h1>
                     <p class="text-xs text-slate-500" x-text="dateLabel"></p>
                 </div>
-                <button type="button" disabled title="Dibangun di Step 7"
-                        class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium opacity-60">
+                <button type="button" @click="openHolds()" :disabled="locked"
+                        class="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-60">
                     Open orders
+                    <span class="rounded-full bg-brand-500 px-1.5 text-[11px] text-white" x-text="holdCount"></span>
                 </button>
             </div>
 
@@ -109,7 +110,7 @@
                           x-text="itemCount + (itemCount === 1 ? ' item' : ' items')"></span>
                 </div>
                 <p class="text-[11px] text-slate-400"
-                   x-text="'New order · ' + (orderType === 'dine_in' ? 'Dine in' : 'Takeaway')"></p>
+                   x-text="(holdNumber ? 'Hold ' + holdNumber : 'New order') + ' · ' + (orderType === 'dine_in' ? 'Dine in' : 'Takeaway')"></p>
             </div>
             <button type="button" @click="clearCart()" x-show="cart.length && !locked"
                     class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50">
@@ -200,6 +201,7 @@
 
         {{-- pembayaran + aksi --}}
         <div class="border-t border-slate-100 p-5 pt-3">
+        <p x-show="notice" class="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700" x-text="notice"></p>
             <div x-show="error" class="mb-3 rounded-lg px-3 py-2 text-xs"
                  :class="inflight ? 'bg-amber-50 text-amber-700' : 'bg-red-50 text-red-600'">
                 <p x-text="error"></p>
@@ -217,7 +219,8 @@
 
             <div class="grid grid-cols-[1fr_2fr] gap-3">
                 <button type="button" @click="hold()" :disabled="cart.length === 0 || locked"
-                        class="rounded-xl border-2 border-slate-900 py-3 text-sm font-bold disabled:opacity-40">Hold</button>
+                        class="rounded-xl border-2 border-slate-900 py-3 text-sm font-bold disabled:opacity-40"
+                        x-text="holdId ? 'Re-hold' : 'Hold'"></button>
                 <button type="button" @click="startCharge()"
                         :disabled="busy || (cart.length === 0 && !inflight)"
                         class="flex items-center justify-between rounded-xl bg-brand-500 px-4 py-3 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-40">
@@ -343,6 +346,7 @@
         </div>
     </div>
 
+@include('pos.partials.holds-modal')
     {{-- ============ modal hasil ============ --}}
     <div x-show="result" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4">
         <div class="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl">

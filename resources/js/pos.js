@@ -26,6 +26,19 @@ export default function pos(initial) {
         inflight: null, // body yang hasilnya BELUM PASTI (koneksi putus / 5xx); dikirim ulang apa adanya
         result: null, // respons sukses dari server
 
+        // ---- hold order ----
+        holdsUrl: initial.holdsUrl,
+        holdCount: initial.holdCount,
+        holdId: null, // hold yang sedang dilanjutkan (kalau ada)
+        holdNumber: null,
+        holds: [],
+        holdsOpen: false,
+        holdsLoading: false,
+        holdsError: '',
+        notice: '',
+        toastText: '',
+        toastTimer: null,
+
         init() {
             this.requestKey = this.newKey();
             setInterval(() => (this.now = new Date()), 30000);
@@ -144,6 +157,9 @@ export default function pos(initial) {
             this.editingNote = false;
             this.customer = null;
             this.inflight = null;
+            this.holdId = null;
+            this.holdNumber = null;
+            this.notice = '';
             this.requestKey = this.newKey();
             this.payModal = { open: false, cashInput: '' };
         },
@@ -262,6 +278,7 @@ export default function pos(initial) {
         buildBody() {
             return {
                 request_key: this.requestKey,
+                hold_id: this.holdId,
                 order_type: this.orderType,
                 payment_method: this.payment,
                 cash_received: this.payment === 'cash' ? this.cashReceived : null,
@@ -293,6 +310,7 @@ export default function pos(initial) {
 
                 if (res.ok) {
                     this.result = json;
+                    this.holdCount = json.open_holds ?? this.holdCount;
                     this.resetOrder(); // sukses: cart kosong, key baru
                     return;
                 }
@@ -328,9 +346,158 @@ export default function pos(initial) {
             this.result = null;
         },
 
-        // ---------- placeholder, dibuat di step berikutnya ----------
-        hold() {
-            alert('Hold order dibangun di Step 7');
+        // ---------- hold order ----------
+        async request(method, url, body = null) {
+            const res = await fetch(url, {
+                method,
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                },
+                body: body ? JSON.stringify(body) : undefined,
+            });
+            const json = await res.json().catch(() => ({}));
+
+            return { res, json };
+        },
+
+        holdBody() {
+            return {
+                order_type: this.orderType,
+                note: this.note.trim() || null,
+                customer: this.customer,
+                items: this.cart.map((l) => ({
+                    product_id: l.product_id,
+                    quantity: l.qty,
+                    modifier_ids: l.modifiers.map((m) => m.id),
+                })),
+            };
+        },
+
+        async hold() {
+            if (this.locked || this.cart.length === 0) return;
+
+            this.busy = true;
+            this.error = '';
+
+            try {
+                const url = this.holdId ? `${this.holdsUrl}/${this.holdId}` : this.holdsUrl;
+                const { res, json } = await this.request(this.holdId ? 'PUT' : 'POST', url, this.holdBody());
+
+                if (!res.ok) {
+                    if (res.status === 409) {
+                        // hold lama sudah tidak aktif: simpan berikutnya akan membuat hold baru
+                        this.holdId = null;
+                        this.holdNumber = null;
+                    }
+                    this.error = this.firstError(json) || 'Gagal menyimpan hold order.';
+                    return;
+                }
+
+                this.holdCount = json.open_count;
+                this.toast(`Order disimpan di ${json.hold.number}`);
+                this.resetOrder();
+            } catch (e) {
+                this.error = 'Koneksi bermasalah. Hold order belum tersimpan.';
+            } finally {
+                this.busy = false;
+            }
+        },
+
+        async openHolds() {
+            this.holdsOpen = true;
+            await this.loadHolds();
+        },
+
+        async loadHolds() {
+            this.holdsLoading = true;
+            this.holdsError = '';
+
+            try {
+                const { res, json } = await this.request('GET', this.holdsUrl);
+                if (!res.ok) throw new Error('load failed');
+
+                this.holds = json.holds;
+                this.holdCount = json.holds.length;
+            } catch (e) {
+                this.holdsError = 'Gagal memuat daftar hold order.';
+            } finally {
+                this.holdsLoading = false;
+            }
+        },
+
+        async resume(h) {
+            if (this.busy) return;
+            if (this.cart.length > 0 && !confirm('Order yang sedang dibuka akan diganti. Lanjutkan?')) return;
+
+            this.busy = true;
+
+            try {
+                const { res, json } = await this.request('GET', `${this.holdsUrl}/${h.id}`);
+
+                if (!res.ok) {
+                    await this.loadHolds();
+                    this.holdsError = this.firstError(json) || 'Hold order tidak bisa dibuka.';
+                    return;
+                }
+
+                this.resetOrder();
+                json.lines.forEach((l) =>
+                    this.addLine({ id: l.product_id, name: l.name, price: l.price }, l.modifiers, l.qty),
+                );
+                this.orderType = json.hold.order_type;
+                this.note = json.hold.note ?? '';
+                this.customer = json.hold.customer;
+                this.holdId = json.hold.id;
+                this.holdNumber = json.hold.number;
+                this.notice = json.warnings.join(' ');
+                this.holdsOpen = false;
+            } catch (e) {
+                this.holdsError = 'Koneksi bermasalah. Coba lagi.';
+            } finally {
+                this.busy = false;
+            }
+        },
+
+        async discardHold(h) {
+            if (this.busy || !confirm(`Buang ${h.number}? Isi order akan hilang.`)) return;
+
+            this.busy = true;
+
+            try {
+                const { res, json } = await this.request('DELETE', `${this.holdsUrl}/${h.id}`);
+                if (!res.ok) throw new Error('discard failed');
+
+                this.holdCount = json.open_count;
+                if (this.holdId === h.id) {
+                    this.holdId = null;
+                    this.holdNumber = null;
+                }
+                await this.loadHolds();
+            } catch (e) {
+                this.holdsError = 'Gagal membuang hold order.';
+            } finally {
+                this.busy = false;
+            }
+        },
+
+        holdMeta(h) {
+            const type = h.order_type === 'dine_in' ? 'Dine in' : 'Takeaway';
+            return `${type} · ${h.item_count} item · ${this.timeAgo(h.created_at)} · ${h.created_by}`;
+        },
+
+        timeAgo(iso) {
+            const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+            if (mins < 1) return 'baru saja';
+            if (mins < 60) return `${mins} menit lalu`;
+            return `${Math.floor(mins / 60)} jam lalu`;
+        },
+
+        toast(text) {
+            this.toastText = text;
+            clearTimeout(this.toastTimer);
+            this.toastTimer = setTimeout(() => (this.toastText = ''), 3000);
         },
     };
 }

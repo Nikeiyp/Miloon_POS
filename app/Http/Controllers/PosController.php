@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Category;
+use App\Models\HoldOrder;
 use App\Models\Product;
 use Illuminate\View\View;
 
@@ -43,6 +44,8 @@ class PosController extends Controller
             'payload' => [
                 'user' => ['name' => auth()->user()->name],
                 'checkoutUrl' => route('pos.checkout'),
+                'holdsUrl' => route('pos.holds.index'),
+                'holdCount' => HoldOrder::active()->count(),
                 'categories' => $categories,
                 'products' => $products,
             ],

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\CheckoutService;
+use App\Models\HoldOrder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -13,6 +14,7 @@ class CheckoutController extends Controller
     {
         $data = $request->validate([
             'request_key' => ['required', 'uuid'],
+            'hold_id' => ['nullable', 'integer'],
             'order_type' => ['required', Rule::in(['dine_in', 'takeaway'])],
             'payment_method' => ['required', Rule::in(['cash', 'qris'])],
             'cash_received' => [
@@ -36,6 +38,7 @@ class CheckoutController extends Controller
 
         return response()->json([
             'duplicate' => $duplicate,
+            'open_holds' => HoldOrder::active()->count(),
             'order' => [
                 'id' => $order->id,
                 'number' => $order->order_number,
