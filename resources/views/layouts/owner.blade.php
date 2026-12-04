@@ -7,6 +7,7 @@
         ['Produk', 'owner.products.index', 'owner.products.*'],
         ['Kategori', 'owner.categories.index', 'owner.categories.*'],
         ['Topping', 'owner.modifiers.index', 'owner.modifiers.*'],
+        ['Inventory', 'owner.inventory.index', 'owner.inventory.*'],
     ];
 @endphp
 <div class="flex min-h-screen">

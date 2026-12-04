@@ -5,6 +5,7 @@
 @section('actions')
     <a href="{{ route('owner.modifiers.create') }}"
        class="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600">+ Topping</a>
+    
 @endsection
 
 @section('page')
@@ -34,6 +35,7 @@
                     </td>
                     <td class="px-4 py-3 text-right">
                         <a href="{{ route('owner.modifiers.edit', $modifier) }}" class="font-medium text-brand-500">Edit</a>
+                        <a href="{{ route('owner.modifiers.recipe', $modifier) }}" class="ml-3 font-medium text-slate-500 hover:text-brand-600">Bahan</a>
                         <form method="POST" action="{{ route('owner.modifiers.destroy', $modifier) }}"
                               class="ml-3 inline" onsubmit="return confirm('Hapus topping ini?')">
                             @csrf

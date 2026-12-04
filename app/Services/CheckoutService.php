@@ -17,6 +17,10 @@ use Illuminate\Validation\ValidationException;
 
 class CheckoutService
 {
+    public function __construct(private StockService $stock)
+    {
+    }
+
     /**
      * @return array{order: Order, duplicate: bool}
      */
@@ -62,7 +66,6 @@ class CheckoutService
         ]);
 
         // 1b. Order berasal dari hold? Kunci barisnya: hold hanya boleh dikonversi SEKALI.
-        //     (Dicek setelah registry, jadi retry dengan key sama tetap dijawab sebagai duplicate.)
         $hold = null;
 
         if (! empty($data['hold_id'])) {
@@ -90,7 +93,7 @@ class CheckoutService
 
         $customer = ! empty($data['customer']) ? $this->resolveCustomer($data['customer']) : null;
 
-        // 4. Order + item + payment
+        // 4. Order + item
         $order = Order::create([
             'order_number' => $this->nextOrderNumber($now),
             'customer_id' => $customer?->id,
@@ -106,8 +109,17 @@ class CheckoutService
             'created_by' => $actor->id,
         ]);
 
-        $order->items()->createMany($lines);
+        $items = $order->items()->createMany($lines);
 
+        // 5. Reservasi stok FIFO + snapshot HPP/resep per baris.
+        //    Stok kurang -> ValidationException -> seluruh transaction (order, registry) dibatalkan.
+        $modifierIds = collect($lines)
+            ->map(fn ($line) => collect($line['modifiers'])->pluck('id')->all())
+            ->all();
+
+        $this->stock->reserveForOrder($order, $items, $modifierIds);
+
+        // 6. Payment
         $order->payments()->create([
             'method' => $method,
             'amount' => $total,
@@ -117,6 +129,12 @@ class CheckoutService
             'confirmed_by' => $isCash ? $actor->id : null,
             'paid_at' => $isCash ? $now : null,
         ]);
+
+        // Cash langsung lunas: reservasi menjadi pengurangan stok permanen.
+        // QRIS pending: stok tetap ditahan sampai dikonfirmasi atau dibatalkan.
+        if ($isCash) {
+            $this->stock->consumeOrder($order, $actor);
+        }
 
         $registry->update([
             'status' => 'succeeded',

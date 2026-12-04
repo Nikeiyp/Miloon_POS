@@ -28,6 +28,7 @@ export default function pos(initial) {
 
         // ---- hold order ----
         holdsUrl: initial.holdsUrl,
+        stockUrl: initial.stockUrl,
         holdCount: initial.holdCount,
         holdId: null, // hold yang sedang dilanjutkan (kalau ada)
         holdNumber: null,
@@ -42,6 +43,7 @@ export default function pos(initial) {
         init() {
             this.requestKey = this.newKey();
             setInterval(() => (this.now = new Date()), 30000);
+            setInterval(() => this.refreshStock(), 30000);
         },
 
         newKey() {
@@ -119,12 +121,25 @@ export default function pos(initial) {
             this.addLine(product, []);
         },
         addLine(product, modifiers, qty = 1) {
+            // Batasi sesuai stok: tidak boleh melebihi sisa yang bisa dibuat
+            const real = this.products.find((p) => p.id === product.id) ?? product;
+            const room = real.stock_left == null ? Infinity : real.stock_left - this.qtyInCart(real.id);
+
+            if (room < qty) {
+                this.toast(room > 0 ? `Stok ${real.name} tersisa ${real.stock_left}` : `Stok ${real.name} habis`);
+                qty = Math.max(0, room);
+            }
+
+            if (qty === 0) return;
+
             const key = this.lineKey(product.id, modifiers);
             const existing = this.cart.find((l) => l.key === key);
+
             if (existing) {
                 existing.qty += qty;
                 return;
             }
+
             this.cart.push({
                 key,
                 product_id: product.id,
@@ -134,8 +149,38 @@ export default function pos(initial) {
                 qty,
             });
         },
+        qtyInCart(productId) {
+            return this.cart.filter((l) => l.product_id === productId).reduce((sum, l) => sum + l.qty, 0);
+        },
+        left(product) {
+            if (product.stock_left == null) return null;
+            return Math.max(0, product.stock_left - this.qtyInCart(product.id));
+        },
+        async refreshStock() {
+            try {
+                const { res, json } = await this.request('GET', this.stockUrl);
+                if (!res.ok) return;
+
+                json.products.forEach((row) => {
+                    const p = this.products.find((x) => x.id === row.id);
+                    if (p) {
+                        p.stock_left = row.stock_left;
+                        p.available = row.available;
+                    }
+                });
+            } catch (e) {
+                // abaikan: akan dicoba lagi pada interval berikutnya
+            }
+        },
         inc(line) {
             if (this.locked) return;
+
+            const real = this.products.find((p) => p.id === line.product_id);
+            if (real && real.stock_left != null && this.qtyInCart(real.id) >= real.stock_left) {
+                this.toast(`Stok ${real.name} tersisa ${real.stock_left}`);
+                return;
+            }
+
             line.qty++;
         },
         dec(line) {
@@ -311,6 +356,7 @@ export default function pos(initial) {
                 if (res.ok) {
                     this.result = json;
                     this.holdCount = json.open_holds ?? this.holdCount;
+                    this.refreshStock();
                     this.resetOrder(); // sukses: cart kosong, key baru
                     return;
                 }

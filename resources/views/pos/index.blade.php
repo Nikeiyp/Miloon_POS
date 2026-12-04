@@ -16,6 +16,8 @@
             </div>
 
             <div class="flex items-center gap-4" x-data="{ menu: false }">
+                <a href="{{ route('pos.inventory.index') }}"
+                   class="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium hover:bg-slate-50">Inventory</a>
                 <span class="text-sm font-medium tabular-nums" x-text="clock"></span>
                 <div class="relative">
                     <button type="button" @click="menu = !menu" @click.outside="menu = false"
@@ -89,7 +91,10 @@
                         <div class="mt-auto flex items-end justify-between pt-3">
                             <span x-show="!p.available"
                                   class="rounded-full bg-slate-700 px-2 py-0.5 text-[10px] font-semibold text-white">Sold out</span>
-                            <span x-show="p.available"></span>
+                            <span x-show="p.available && left(p) !== null && left(p) <= 5"
+                                  class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700"
+                                  x-text="left(p) + ' left'"></span>
+                            <span x-show="p.available && (left(p) === null || left(p) > 5)"></span>
                             <span class="flex h-7 w-7 items-center justify-center rounded-full bg-white text-lg leading-none ring-1 ring-slate-200">+</span>
                         </div>
                     </button>

@@ -5,6 +5,7 @@
 @section('actions')
     <a href="{{ route('owner.products.create') }}"
        class="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600">+ Produk</a>
+
 @endsection
 
 @section('page')
@@ -43,6 +44,7 @@
                     </td>
                     <td class="whitespace-nowrap px-4 py-3 text-right">
                         <a href="{{ route('owner.products.edit', $product) }}" class="font-medium text-brand-500">Edit</a>
+                        <a href="{{ route('owner.products.recipe', $product) }}" class="ml-3 font-medium text-slate-500 hover:text-brand-600">Resep</a>
                         <form method="POST" action="{{ route('owner.products.destroy', $product) }}"
                               class="ml-3 inline" onsubmit="return confirm('Hapus produk ini?')">
                             @csrf

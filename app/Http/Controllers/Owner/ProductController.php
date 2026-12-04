@@ -69,9 +69,13 @@ class ProductController extends Controller
 
     public function destroy(Product $product): RedirectResponse
     {
-        // Produk yang pernah terjual tidak boleh dihapus (histori transaksi harus utuh)
-        if (DB::table('order_items')->where('product_id', $product->id)->exists()) {
-            return back()->withErrors(['delete' => 'Produk ini sudah pernah terjual. Ubah statusnya jadi Nonaktif saja.']);
+        $hasHistory = DB::table('order_items')->where('product_id', $product->id)->exists()
+            || DB::table('recipe_versions')->where('product_id', $product->id)->exists();
+
+        if ($hasHistory) {
+            return back()->withErrors([
+                'delete' => 'Produk ini sudah punya riwayat (penjualan/resep). Ubah statusnya jadi Nonaktif saja.',
+            ]);
         }
 
         Audit::record('product.deleted', $product, $product->toArray());
