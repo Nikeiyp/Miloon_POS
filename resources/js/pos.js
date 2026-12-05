@@ -91,6 +91,9 @@ export default function pos(initial) {
         k(n) {
             return n % 1000 === 0 ? n / 1000 + 'K' : new Intl.NumberFormat('id-ID').format(n);
         },
+        typeLabel(type) {
+            return { dine_in: 'Dine in', takeaway: 'Takeaway', whatsapp_pickup: 'WA Pickup' }[type] ?? type;
+        },
 
         // ---------- cart ----------
         get locked() {
@@ -312,6 +315,11 @@ export default function pos(initial) {
             if (this.inflight) return this.submit(this.inflight); // kirim ulang request yang SAMA (key sama)
             if (this.cart.length === 0) return;
 
+            if (this.orderType === 'whatsapp_pickup' && !this.customer) {
+                this.error = 'Pesanan WA Pickup wajib mengisi customer (nama dan nomor WhatsApp).';
+                return;
+            }
+
             this.error = '';
             this.payModal = { open: true, cashInput: '' };
         },
@@ -529,7 +537,7 @@ export default function pos(initial) {
         },
 
         holdMeta(h) {
-            const type = h.order_type === 'dine_in' ? 'Dine in' : 'Takeaway';
+            const type = this.typeLabel(h.order_type);
             return `${type} · ${h.item_count} item · ${this.timeAgo(h.created_at)} · ${h.created_by}`;
         },
 

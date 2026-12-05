@@ -4,6 +4,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\HoldOrderController;
 use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\Owner\ApprovalController;
 use App\Http\Controllers\Owner\CategoryController;
 use App\Http\Controllers\Owner\InventoryItemController;
 use App\Http\Controllers\Owner\ModifierController;
@@ -33,7 +34,10 @@ Route::middleware(['auth', 'role:admin'])
         Route::get('/stock', [PosController::class, 'stock'])->name('stock');
         Route::post('/checkout', [CheckoutController::class, 'store'])->name('checkout');
 
+        Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
         Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
+        Route::post('/orders/{order}/advance', [OrderController::class, 'advance'])->name('orders.advance');
+        Route::post('/orders/{order}/cancel-request', [OrderController::class, 'requestCancel'])->name('orders.cancel-request');
         Route::post('/orders/{order}/confirm-qris', [OrderController::class, 'confirmQris'])->name('orders.confirm-qris');
         Route::post('/orders/{order}/cancel', [OrderController::class, 'cancelPending'])->name('orders.cancel');
 
@@ -65,4 +69,7 @@ Route::middleware(['auth', 'role:owner'])
         Route::put('products/{product}/recipe', [RecipeController::class, 'updateProduct'])->name('products.recipe.update');
         Route::get('modifiers/{modifier}/recipe', [RecipeController::class, 'editModifier'])->name('modifiers.recipe');
         Route::put('modifiers/{modifier}/recipe', [RecipeController::class, 'updateModifier'])->name('modifiers.recipe.update');
+
+        Route::get('approvals', [ApprovalController::class, 'index'])->name('approvals.index');
+        Route::post('approvals/{approval}/decide', [ApprovalController::class, 'decide'])->name('approvals.decide');
     });

@@ -16,6 +16,8 @@
             </div>
 
             <div class="flex items-center gap-4" x-data="{ menu: false }">
+                <a href="{{ route('pos.orders.index') }}"
+                   class="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium hover:bg-slate-50">Pesanan</a>
                 <a href="{{ route('pos.inventory.index') }}"
                    class="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium hover:bg-slate-50">Inventory</a>
                 <span class="text-sm font-medium tabular-nums" x-text="clock"></span>
@@ -115,7 +117,7 @@
                           x-text="itemCount + (itemCount === 1 ? ' item' : ' items')"></span>
                 </div>
                 <p class="text-[11px] text-slate-400"
-                   x-text="(holdNumber ? 'Hold ' + holdNumber : 'New order') + ' · ' + (orderType === 'dine_in' ? 'Dine in' : 'Takeaway')"></p>
+                   x-text="(holdNumber ? 'Hold ' + holdNumber : 'New order') + ' · ' + typeLabel(orderType)"></p>
             </div>
             <button type="button" @click="clearCart()" x-show="cart.length && !locked"
                     class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50">
@@ -125,13 +127,16 @@
 
         {{-- dine in / takeaway --}}
         <div class="px-5">
-            <div class="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-medium">
+            <div class="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-medium">
                 <button type="button" @click="orderType = 'dine_in'" :disabled="locked"
                         :class="orderType === 'dine_in' ? 'bg-white shadow-sm' : 'text-slate-500'"
                         class="rounded-lg py-2">Dine in</button>
                 <button type="button" @click="orderType = 'takeaway'" :disabled="locked"
                         :class="orderType === 'takeaway' ? 'bg-white shadow-sm' : 'text-slate-500'"
                         class="rounded-lg py-2">Takeaway</button>
+                <button type="button" @click="orderType = 'whatsapp_pickup'" :disabled="locked"
+                        :class="orderType === 'whatsapp_pickup' ? 'bg-white shadow-sm' : 'text-slate-500'"
+                        class="rounded-lg py-2">WA Pickup</button>
             </div>
         </div>
 

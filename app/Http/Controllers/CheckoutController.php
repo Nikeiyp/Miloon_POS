@@ -15,14 +15,17 @@ class CheckoutController extends Controller
         $data = $request->validate([
             'request_key' => ['required', 'uuid'],
             'hold_id' => ['nullable', 'integer'],
-            'order_type' => ['required', Rule::in(['dine_in', 'takeaway'])],
+            'order_type' => ['required', Rule::in(['dine_in', 'takeaway', 'whatsapp_pickup'])],
             'payment_method' => ['required', Rule::in(['cash', 'qris'])],
             'cash_received' => [
                 'nullable', 'integer', 'min:0', 'max:100000000',
                 Rule::requiredIf(fn () => $request->input('payment_method') === 'cash'),
             ],
             'note' => ['nullable', 'string', 'max:255'],
-            'customer' => ['nullable', 'array'],
+            'customer' => [
+                'nullable', 'array',
+                Rule::requiredIf(fn () => $request->input('order_type') === 'whatsapp_pickup'),
+            ],
             'customer.name' => ['required_with:customer', 'string', 'max:100'],
             'customer.whatsapp' => ['required_with:customer', 'string', 'max:25'],
             'items' => ['required', 'array', 'min:1', 'max:50'],

@@ -291,6 +291,50 @@ class StockService
         }
     }
 
+        /**
+     * Pembatalan yang disetujui Owner: bahan yang sudah terpakai dikembalikan ke ACTIVE
+     * (koreksi lewat movement baru, riwayat konsumsi asli tidak dihapus). Aman dipanggil berulang.
+     */
+    public function restoreOrder(Order $order, ?User $actor = null): void
+    {
+        $reservations = StockReservation::where('order_id', $order->id)
+            ->where('status', 'consumed')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        if ($reservations->isEmpty()) {
+            return;
+        }
+
+        $batches = InventoryBatch::whereIn('id', $reservations->pluck('batch_id')->unique())
+            ->orderBy('inventory_item_id')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        foreach ($reservations as $reservation) {
+            $batch = $batches[$reservation->batch_id];
+
+            $batch->update(['active_qty' => $batch->active_qty + $reservation->quantity]);
+            $reservation->update(['status' => 'reversed']);
+
+            StockMovement::create([
+                'inventory_item_id' => $reservation->inventory_item_id,
+                'batch_id' => $reservation->batch_id,
+                'type' => 'adjustment',
+                'to_location' => 'ACTIVE',
+                'quantity' => $reservation->quantity,
+                'value' => $reservation->cost,
+                'source_type' => 'order_item',
+                'source_id' => $reservation->order_item_id,
+                'user_id' => $actor?->id,
+                'note' => 'Pembatalan order '.$order->order_number,
+            ]);
+        }
+    }
+
     /** Nilai Rupiah untuk sebagian batch (dibulatkan ke terdekat). */
     public function valueOf(InventoryBatch $batch, int $quantity): int
     {

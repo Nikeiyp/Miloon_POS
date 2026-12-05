@@ -2,8 +2,11 @@
 
 @section('content')
 @php
+    $pendingApprovals = \App\Models\Approval::where('status', 'pending')->count();
+
     $links = [
         ['Dashboard', 'owner.dashboard', 'owner.dashboard'],
+        ['Persetujuan', 'owner.approvals.index', 'owner.approvals.*'],
         ['Produk', 'owner.products.index', 'owner.products.*'],
         ['Kategori', 'owner.categories.index', 'owner.categories.*'],
         ['Topping', 'owner.modifiers.index', 'owner.modifiers.*'],
@@ -20,8 +23,11 @@
         <nav class="space-y-1 text-sm">
             @foreach ($links as [$label, $route, $pattern])
                 <a href="{{ route($route) }}"
-                   class="block rounded-lg px-3 py-2 font-medium {{ request()->routeIs($pattern) ? 'bg-brand-50 text-brand-600' : 'text-slate-600 hover:bg-slate-50' }}">
+                   class="flex items-center justify-between rounded-lg px-3 py-2 font-medium {{ request()->routeIs($pattern) ? 'bg-brand-50 text-brand-600' : 'text-slate-600 hover:bg-slate-50' }}">
                     {{ $label }}
+                    @if ($route === 'owner.approvals.index' && $pendingApprovals > 0)
+                        <span class="rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">{{ $pendingApprovals }}</span>
+                    @endif
                 </a>
             @endforeach
         </nav>
@@ -48,6 +54,10 @@
         @endif
 
         @error('delete')
+            <div class="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{{ $message }}</div>
+        @enderror
+
+        @error('order')
             <div class="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{{ $message }}</div>
         @enderror
 

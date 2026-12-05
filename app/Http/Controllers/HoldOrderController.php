@@ -146,7 +146,7 @@ class HoldOrderController extends Controller
     private function validated(Request $request): array
     {
         return $request->validate([
-            'order_type' => ['required', Rule::in(['dine_in', 'takeaway'])],
+            'order_type' => ['required', Rule::in(['dine_in', 'takeaway', 'whatsapp_pickup'])],
             'note' => ['nullable', 'string', 'max:255'],
             'customer' => ['nullable', 'array'],
             'customer.name' => ['required_with:customer', 'string', 'max:100'],
